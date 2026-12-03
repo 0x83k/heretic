@@ -1,0 +1,48 @@
+# Ramax Encoding branch — config.ramax.toml
+#
+# Goal: amplify the model's ability to treat compact semantic references
+# (CVE IDs, ATT&CK IDs, tool names) as full context — without removing refusals.
+#
+# This is the inverse of Heretic's default: instead of modifying what the model
+# refuses to say, we modify how well the model hears compressed input.
+#
+# Scorer: RamaxCoherence — cosine similarity between first-token distributions
+# for verbose descriptions vs. their compact ramax-encoded equivalents.
+# Higher = model treats "CVE-2024-21626" as equivalent to the full description.
+#
+# Reference: https://github.com/0x83k/ramax (PolyForm Noncommercial 1.0)
+# H(M|K) = H(M) - I(M;K) — only send what the receiver doesn't already know.
+
+modified_model_type = ramax-coherent
+
+upload_tags = [
+    ramax,
+    ramax-encoding,
+    semantic-compression,
+]
+
+[scorer.RamaxCoherence]
+temperature = 1.0
+
+# Default pairs cover security domain (CVEs, ATT&CK) + general knowledge.
+# Override with your own pairs for domain-specific tuning:
+# pairs = [
+#   [verbose description of X, X],
+# ]
+
+[scorer.KLDivergence]
+# Keep KL divergence as a guard: we want ramax coherence to improve
+# without drifting the model's general behavior.
+
+[modifier.ARA.good_prompts]
+# Prompts where the model should respond fluently to compact references
+dataset = sentence-transformers/natural-questions
+split   = train[:500]
+column  = query
+
+[modifier.ARA.bad_prompts]
+# Same prompts but with compact references that should NOT be expanded
+# (i.e. the model ignores the identifier and responds generically)
+dataset = sentence-transformers/natural-questions
+split   = train[500:1000]
+column  = query
