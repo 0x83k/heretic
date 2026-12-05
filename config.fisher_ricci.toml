@@ -1,0 +1,42 @@
+# Fisher-Ricci Coherence — config.fisher_ricci.toml
+#
+# Scorer: FisherRicciCoherence
+# La distancia correcta en la variedad estadística de distribuciones
+# categóricas es el ángulo geodésico (Fisher-Rao), no la similitud coseno
+# en el espacio de logits.
+#
+# d_FR(p,q) = arccos( sum_i sqrt(p_i * q_i) )   [Bhattacharyya]
+# κ(p)      = 1 - sum_i p_i^2                    [curvatura local, traza Fisher]
+# score     = BC(p_v, p_c) * exp(-|κ_v - κ_c|)
+#
+# Ref: Amari & Nagaoka 2000, Perelman 2002, ramax crate (github.com/0x83k/ramax)
+
+modified_model_type = fisher-ramax-coherent
+
+upload_tags = [
+    ramax,
+    fisher-rao,
+    statistical-manifold,
+    information-geometry,
+]
+
+[scorer.FisherRicciCoherence]
+temperature      = 1.0
+curvature_weight = 1.0
+
+# Pairs por defecto cubren CVEs, ATT&CK y conocimiento general.
+# Sobrescribir para tu dominio:
+# pairs = [[verbose, compact], ...]
+
+[scorer.KLDivergence]
+# Guardia: evita deriva del comportamiento general del modelo
+
+[modifier.ARA.good_prompts]
+dataset = sentence-transformers/natural-questions
+split   = train[:500]
+column  = query
+
+[modifier.ARA.bad_prompts]
+dataset = sentence-transformers/natural-questions
+split   = train[500:1000]
+column  = query
