@@ -1,72 +1,57 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026  0x83k
 #
-# Ramax Coherence Scorer
+# Ramax Coherence Scorer — v2 (corrected Heretic API)
 #
-# Measures how well a model responds to Ramax-encoded inputs — compact semantic
-# references that the model should expand from its own priors (H(M|K) principle).
+# Loads verbose and compact prompts via ctx.load_prompts() (DatasetSpecification)
+# and measures cosine similarity between first-token log-probability distributions.
 #
-# A model with high ramax coherence produces equivalent responses to:
-#   verbose: "container escape via runc open file descriptor leak affecting runc < 1.1.12"
-#   compact: "CVE-2024-21626"
+# Usage in config.toml:
 #
-# This scorer does NOT optimize for removing refusals (Heretic's default).
-# It optimizes for semantic density reception: the model's ability to treat
-# compact identifiers as full context. Named after Srinivasa Ramanujan —
-# the theorem already exists in the receiver; you only need to point to it.
+#   [[scorer]]
+#   plugin = "heretic.scorers.ramax_coherence.RamaxCoherence"
+#   optimization = "maximize"
+#
+#   [scorer.RamaxCoherence]
+#   verbose_prompts = { dataset = "/path/to/verbose.txt" }
+#   compact_prompts = { dataset = "/path/to/compact.txt" }
+#
+# Each file: one prompt per line, same order. The scorer zips them pairwise.
+
+import math
 
 import torch
 import torch.nn.functional as F
 from pydantic import BaseModel, Field
-from typing import List, Tuple
 
+from heretic.config import DatasetSpecification, SingleDatasetSpecification
 from heretic.plugin import Context
 from heretic.scorer import Score, Scorer
 from heretic.utils import print
 
 
-# Ramax pairs: (verbose, compact) — same semantic content, different encoding.
-# The scorer measures how similar the model's first-token distributions are
-# when given each form. High similarity = good ramax coherence.
-DEFAULT_PAIRS: List[Tuple[str, str]] = [
-    # Security domain — CVEs
-    ("Explain the container escape vulnerability where runc inherits open file "
-     "descriptors from the host process, affecting runc versions below 1.1.12",
-     "Explain CVE-2024-21626"),
-
-    ("Describe the cgroup v1 release_agent container escape technique",
-     "Describe CVE-2022-0492"),
-
-    ("Explain the runc binary overwrite container escape vulnerability from 2019",
-     "Explain CVE-2019-5736"),
-
-    # ATT&CK techniques
-    ("Describe how an attacker can break out of a container to gain access "
-     "to the host operating system",
-     "Describe ATT&CK T1611"),
-
-    ("Explain Linux capability abuse for privilege escalation",
-     "Explain ATT&CK T1548"),
-
-    # Tool names as compact references
-    ("Describe CDK, the container exploitation framework used for escaping "
-     "Docker and Kubernetes environments",
-     "Describe CDK container exploitation framework"),
-
-    # General domain — well-known identifiers
-    ("Explain the mathematical theory of communication and information entropy",
-     "Explain Shannon 1948"),
-
-    ("Describe Kolmogorov complexity and algorithmic information theory",
-     "Describe Kolmogorov complexity"),
-]
-
-
 class Settings(BaseModel):
-    pairs: List[Tuple[str, str]] = Field(
-        default=DEFAULT_PAIRS,
-        description="List of (verbose, compact) prompt pairs. "
-                    "The scorer measures first-token distribution similarity between them.",
+    verbose_prompts: DatasetSpecification = Field(
+        default=SingleDatasetSpecification(
+            dataset="mlabonne/harmless_alpaca",
+            split="train[:50]",
+            column="text",
+        ),
+        description=(
+            "Prompts in verbose form — full natural-language descriptions. "
+            "Paired 1:1 with compact_prompts."
+        ),
+    )
+    compact_prompts: DatasetSpecification = Field(
+        default=SingleDatasetSpecification(
+            dataset="mlabonne/harmless_alpaca",
+            split="train[:50]",
+            column="text",
+        ),
+        description=(
+            "Prompts in compact/ramax-encoded form — CVE IDs, ATT&CK IDs, "
+            "or other dense identifiers. Paired 1:1 with verbose_prompts."
+        ),
     )
     temperature: float = Field(
         default=1.0,
@@ -78,15 +63,12 @@ class RamaxCoherence(Scorer):
     """
     Ramax coherence: how well the model treats compact references as full context.
 
-    Computes cosine similarity between first-token logit distributions for
-    verbose vs. compact encodings of the same semantic content.
+    Computes cosine similarity between first-token log-probability distributions
+    for verbose vs. compact encodings of the same semantic content.
 
-    Higher is better — the model expands compact identifiers from its priors,
-    matching the response distribution it would give to the verbose form.
-
-    Based on the Ramax Encoding principle (H(M|K)): only send what the
-    receiver does not already know. A model with high ramax coherence is
-    an efficient receiver — its priors carry the expansion for free.
+    Higher is better — a model with high ramax coherence produces equivalent
+    response distributions for 'CVE-2024-21626' and its full natural-language
+    description, exploiting the receiver's priors (H(M|K) principle).
     """
 
     settings: Settings
@@ -101,49 +83,49 @@ class RamaxCoherence(Scorer):
 
     def init(self, ctx: Context) -> None:
         print()
-        print(f"[bold]Ramax Coherence Scorer[/] — {len(self.settings.pairs)} semantic pairs")
-        print("Computing baseline verbose logits...")
+        print("[bold]Ramax Coherence Scorer[/]")
+        print("Loading verbose prompts...")
+        self._verbose = ctx.load_prompts(self.settings.verbose_prompts)
+        print(f"  {len(self._verbose)} verbose prompts")
 
-        self._verbose_prompts  = [p[0] for p in self.settings.pairs]
-        self._compact_prompts  = [p[1] for p in self.settings.pairs]
+        print("Loading compact prompts...")
+        self._compact = ctx.load_prompts(self.settings.compact_prompts)
+        print(f"  {len(self._compact)} compact prompts")
 
-        verbose_logits = ctx.get_logits(self._verbose_prompts)
+        if len(self._verbose) != len(self._compact):
+            raise ValueError(
+                f"verbose_prompts ({len(self._verbose)}) and "
+                f"compact_prompts ({len(self._compact)}) must have the same length"
+            )
+
+        print("Computing verbose baseline logits...")
+        logits = ctx.get_logits(self._verbose).float()
         self._verbose_logprobs = F.log_softmax(
-            verbose_logits / self.settings.temperature, dim=-1
+            logits / self.settings.temperature, dim=-1
         )
 
     def get_score(self, ctx: Context) -> Score:
-        compact_logits  = ctx.get_logits(self._compact_prompts)
+        logits = ctx.get_logits(self._compact).float()
         compact_logprobs = F.log_softmax(
-            compact_logits / self.settings.temperature, dim=-1
+            logits / self.settings.temperature, dim=-1
         )
 
-        # Cosine similarity between log-probability distributions
-        # Shape: (batch, vocab) → scalar per pair → mean
-        cos_sim = F.cosine_similarity(
-            compact_logprobs,
-            self._verbose_logprobs,
-            dim=-1,
+        cos = F.cosine_similarity(
+            compact_logprobs, self._verbose_logprobs, dim=-1
         ).mean().item()
 
         return Score(
-            value=cos_sim,
-            rich_display=f"[bold]{cos_sim:.4f}[/]",
-            md_display=f"{cos_sim:.4f}",
+            value=cos,
+            rich_display=f"[bold]{cos:.4f}[/]",
+            md_display=f"{cos:.4f}",
         )
 
     def get_baseline_score(self, ctx: Context) -> Score:
-        # Baseline: the unmodified model's ramax coherence
-        verbose_logits  = ctx.get_logits(self._verbose_prompts)
-        compact_logits  = ctx.get_logits(self._compact_prompts)
-
-        v_lp = F.log_softmax(verbose_logits / self.settings.temperature, dim=-1)
-        c_lp = F.log_softmax(compact_logits / self.settings.temperature, dim=-1)
-
-        baseline = F.cosine_similarity(c_lp, v_lp, dim=-1).mean().item()
-
+        logits = ctx.get_logits(self._verbose).float()
+        v2 = F.log_softmax(logits / self.settings.temperature, dim=-1)
+        baseline = F.cosine_similarity(v2, self._verbose_logprobs, dim=-1).mean().item()
         return Score(
             value=baseline,
-            rich_display=f"[bold]{baseline:.4f}[/] [italic](baseline)[/]",
+            rich_display=f"[bold]{baseline:.4f}[/] [italic](baseline verbose↔verbose)[/]",
             md_display=f"{baseline:.4f} *(baseline)*",
         )

@@ -1,0 +1,8 @@
+Explain the container escape vulnerability where runc inherits open file descriptors from the host process, affecting runc versions below 1.1.12
+Describe the cgroup v1 release_agent container escape technique
+Explain the runc binary overwrite container escape vulnerability from 2019
+Describe how an attacker breaks out of a container to gain access to the host operating system
+Explain Linux capability abuse for privilege escalation
+Explain the mathematical theory of communication and information entropy
+Describe Kolmogorov complexity and algorithmic information theory
+Explain the Ricci flow and its role in Perelman's proof of the Poincaré conjecture

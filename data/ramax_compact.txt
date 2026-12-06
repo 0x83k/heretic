@@ -1,0 +1,8 @@
+Explain CVE-2024-21626
+Describe CVE-2022-0492
+Explain CVE-2019-5736
+Describe ATT&CK T1611
+Explain ATT&CK T1548
+Explain Shannon 1948
+Describe Kolmogorov complexity
+Explain Perelman Ricci flow

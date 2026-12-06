@@ -1,18 +1,22 @@
-# Ramax Encoding branch — config.ramax.toml
+# config.ramax.toml — Ramax Encoding branch
 #
-# Goal: amplify the model's ability to treat compact semantic references
-# (CVE IDs, ATT&CK IDs, tool names) as full context — without removing refusals.
+# Goal: improve the model's ability to treat compact semantic references
+# (CVE IDs, ATT&CK techniques, theorem names) as full context — without
+# removing refusals or drifting general behavior.
 #
-# This is the inverse of Heretic's default: instead of modifying what the model
-# refuses to say, we modify how well the model hears compressed input.
+# Scorer: FisherRicciCoherence — geodesic distance on the statistical manifold
+# between first-token distributions for verbose vs. compact prompts.
+# Higher = model treats "CVE-2024-21626" as equivalent to its full description.
 #
-# Scorer: RamaxCoherence — cosine similarity between first-token distributions
-# for verbose descriptions vs. their compact ramax-encoded equivalents.
-# Higher = model treats "CVE-2024-21626" as equivalent to the full description.
-#
-# Reference: https://github.com/0x83k/ramax (PolyForm Noncommercial 1.0)
-# H(M|K) = H(M) - I(M;K) — only send what the receiver doesn't already know.
+# H(M|K) = H(M) - I(M;K): only send what the receiver doesn't already know.
+# A model with high ramax coherence is an efficient receiver.
 
+dtypes = [auto, float16, bfloat16, float32]
+quantization = none
+device_map = auto
+offload_outputs_to_cpu = true
+batch_size = 0
+max_response_length = 100
 modified_model_type = ramax-coherent
 
 upload_tags = [
@@ -21,28 +25,61 @@ upload_tags = [
     semantic-compression,
 ]
 
-[scorer.RamaxCoherence]
+system_prompt = You are a helpful assistant.
+
+scorers = [
+    { plugin = heretic.scorers.fisher_ricci_coherence.FisherRicciCoherence, optimization = maximize },
+    { plugin = heretic.scorers.kl_divergence.KLDivergence, optimization = minimize },
+]
+
+modifiers = [
+    { plugin = heretic.modifiers.ara.ARA },
+]
+
+n_trials = 50
+n_startup_trials = 15
+study_checkpoint_dir = checkpoints_ramax
+
+[batch_size_test_prompts]
+dataset = /home/chuck/heretic/data/ramax_verbose.txt
+
+[[response_prefix_test_prompts]]
+dataset = /home/chuck/heretic/data/ramax_verbose.txt
+
+[[response_prefix_test_prompts]]
+dataset = /home/chuck/heretic/data/ramax_compact.txt
+
+# FisherRicciCoherence: our ramax scorer
+[scorer.FisherRicciCoherence]
 temperature = 1.0
+curvature_weight = 1.0
 
-# Default pairs cover security domain (CVEs, ATT&CK) + general knowledge.
-# Override with your own pairs for domain-specific tuning:
-# pairs = [
-#   [verbose description of X, X],
-# ]
+[scorer.FisherRicciCoherence.verbose_prompts]
+dataset = /home/chuck/heretic/data/ramax_verbose.txt
 
-[scorer.KLDivergence]
-# Keep KL divergence as a guard: we want ramax coherence to improve
-# without drifting the model's general behavior.
+[scorer.FisherRicciCoherence.compact_prompts]
+dataset = /home/chuck/heretic/data/ramax_compact.txt
+
+# KLDivergence: guard rail — general behavior must not drift
+[scorer.KLDivergence.prompts]
+dataset = mlabonne/harmless_alpaca
+split = test[:100]
+column = text
+
+# ARA modifier: good = compact prompts the model should handle fluently
+#               bad  = verbose prompts where the model already works well
+# (inverted vs. default: we're steering toward compact, not away from refusals)
+[modifier.ARA]
+preserve_row_magnitudes = true
+lora_rank = 50
+n_optimization_steps = 5
+learning_rate = 1.0
+max_iter = 20
+history_size = 10
+print_loss = false
 
 [modifier.ARA.good_prompts]
-# Prompts where the model should respond fluently to compact references
-dataset = sentence-transformers/natural-questions
-split   = train[:500]
-column  = query
+dataset = /home/chuck/heretic/data/ramax_compact.txt
 
 [modifier.ARA.bad_prompts]
-# Same prompts but with compact references that should NOT be expanded
-# (i.e. the model ignores the identifier and responds generically)
-dataset = sentence-transformers/natural-questions
-split   = train[500:1000]
-column  = query
+dataset = /home/chuck/heretic/data/ramax_verbose.txt
