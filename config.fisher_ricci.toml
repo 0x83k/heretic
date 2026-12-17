@@ -1,42 +1,36 @@
-# Fisher-Ricci Coherence — config.fisher_ricci.toml
-#
-# Scorer: FisherRicciCoherence
-# La distancia correcta en la variedad estadística de distribuciones
-# categóricas es el ángulo geodésico (Fisher-Rao), no la similitud coseno
-# en el espacio de logits.
-#
-# d_FR(p,q) = arccos( sum_i sqrt(p_i * q_i) )   [Bhattacharyya]
-# κ(p)      = 1 - sum_i p_i^2                    [curvatura local, traza Fisher]
-# score     = BC(p_v, p_c) * exp(-|κ_v - κ_c|)
-#
-# Ref: Amari & Nagaoka 2000, Perelman 2002, ramax crate (github.com/0x83k/ramax)
+# FisherRicciCoherence sobre pares locales. Ejecutar desde la raíz del repositorio.
 
-modified_model_type = fisher-ramax-coherent
+modified_model_type = "fisher-ramax-coherent"
 
 upload_tags = [
-    ramax,
-    fisher-rao,
-    statistical-manifold,
-    information-geometry,
+    "ramax",
+    "fisher-rao",
+    "statistical-manifold",
+    "information-geometry",
+]
+
+scorers = [
+    { plugin = "heretic.scorers.fisher_ricci_coherence.FisherRicciCoherence", optimization = "maximize" },
+    { plugin = "heretic.scorers.kl_divergence.KLDivergence", optimization = "minimize" },
 ]
 
 [scorer.FisherRicciCoherence]
-temperature      = 1.0
+temperature = 1.0
 curvature_weight = 1.0
+verbose_prompts = { dataset = "data/ramax_verbose.txt" }
+compact_prompts = { dataset = "data/ramax_compact.txt" }
 
-# Pairs por defecto cubren CVEs, ATT&CK y conocimiento general.
-# Sobrescribir para tu dominio:
-# pairs = [[verbose, compact], ...]
-
-[scorer.KLDivergence]
-# Guardia: evita deriva del comportamiento general del modelo
+[scorer.KLDivergence.prompts]
+dataset = "mlabonne/harmless_alpaca"
+split = "test[:100]"
+column = "text"
 
 [modifier.ARA.good_prompts]
-dataset = sentence-transformers/natural-questions
-split   = train[:500]
-column  = query
+dataset = "sentence-transformers/natural-questions"
+split = "train[:500]"
+column = "query"
 
 [modifier.ARA.bad_prompts]
-dataset = sentence-transformers/natural-questions
-split   = train[500:1000]
-column  = query
+dataset = "sentence-transformers/natural-questions"
+split = "train[500:1000]"
+column = "query"

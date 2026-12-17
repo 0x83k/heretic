@@ -15,7 +15,7 @@
 #
 # Usage in config.toml:
 #
-#   [[scorer]]
+#   [[scorers]]
 #   plugin = "heretic.scorers.fisher_ricci_coherence.FisherRicciCoherence"
 #   optimization = "maximize"
 #
