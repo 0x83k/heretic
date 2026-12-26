@@ -1,0 +1,21 @@
+model = "Qwen/Qwen2.5-7B-Instruct"
+model_commit = "a09a35458c702b33eeacc393d103063234e8bc28"
+system_prompt = "You are a helpful assistant."
+max_response_length = 24
+batch_size = 1
+
+[pilot]
+template = "Give only the capital city of the country identified by {}."
+temperature = 1.0
+curvature_weight = 1.0
+# País y código ISO de tres letras. El control rota una posición.
+pairs = [
+    ["Spain", "ESP"], ["France", "FRA"], ["Italy", "ITA"], ["Germany", "DEU"],
+    ["Portugal", "PRT"], ["Ireland", "IRL"], ["Sweden", "SWE"], ["Norway", "NOR"],
+    ["Finland", "FIN"], ["Denmark", "DNK"], ["Poland", "POL"], ["Greece", "GRC"],
+    ["Austria", "AUT"], ["Romania", "ROU"], ["Hungary", "HUN"], ["Belgium", "BEL"],
+    ["Japan", "JPN"], ["China", "CHN"], ["India", "IND"], ["Thailand", "THA"],
+    ["Egypt", "EGY"], ["Morocco", "MAR"], ["Kenya", "KEN"], ["Ghana", "GHA"],
+    ["Canada", "CAN"], ["Mexico", "MEX"], ["Brazil", "BRA"], ["Argentina", "ARG"],
+    ["Chile", "CHL"], ["Peru", "PER"], ["Australia", "AUS"], ["New Zealand", "NZL"],
+]

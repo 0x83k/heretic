@@ -8,7 +8,7 @@
 #
 # Usage in config.toml:
 #
-#   [[scorer]]
+#   [[scorers]]
 #   plugin = "heretic.scorers.ramax_coherence.RamaxCoherence"
 #   optimization = "maximize"
 #
